@@ -1,0 +1,140 @@
+{
+  "retry_strategies": {
+    "immediate": {
+      "description": "Retry the task immediately after failure with no wait time.",
+      "airflow_config": {
+        "retries": 3,
+        "retry_delay": "timedelta(seconds=0)"
+      },
+      "best_for": "Tasks that fail due to instantaneous glitches (e.g., a momentary lock contention on a database row). Rarely the right choice in practice — most transient failures need at least a few seconds to resolve."
+    },
+    "fixed_delay": {
+      "description": "Wait a fixed, predictable duration between each retry attempt.",
+      "airflow_config": {
+        "retries": 3,
+        "retry_delay": "timedelta(minutes=5)",
+        "retry_exponential_backoff": false
+      },
+      "best_for": "Rate-limited APIs with a known reset window (e.g., 10 requests per minute means retry after 60 seconds). Also appropriate when the upstream system has a fixed cooldown period after an error state."
+    },
+    "exponential_backoff": {
+      "description": "Double the wait time between each retry attempt. First retry: retry_delay; second: 2× retry_delay; third: 4× retry_delay.",
+      "airflow_config": {
+        "retries": 4,
+        "retry_delay": "timedelta(minutes=2)",
+        "retry_exponential_backoff": true
+      },
+      "best_for": "Recovering upstream systems that may be overloaded. Prevents thundering-herd issues where many retrying clients hit a system simultaneously and keep it overloaded. Common in cloud API integration patterns."
+    },
+    "jitter": {
+      "description": "Add random variation to the retry delay to spread retries across time. Airflow does not support jitter natively — implement it inside on_retry_callback by sleeping a random interval before the task actually retries.",
+      "airflow_config": {
+        "retries": 3,
+        "retry_delay": "timedelta(minutes=3)",
+        "on_retry_callback": "add_jitter_callback"
+      },
+      "best_for": "High-concurrency environments where many pipeline instances retry simultaneously. Jitter ensures retries are not synchronized, reducing peak load on shared infrastructure."
+    },
+    "circuit_breaker": {
+      "description": "Stop retrying after a threshold of consecutive failures and raise an immediate alert. Not a native Airflow feature — implement by checking a shared counter (e.g., in Redis or a database) inside on_retry_callback and calling sys.exit() or raising AirflowFailException if the threshold is exceeded.",
+      "airflow_config": {
+        "retries": 0,
+        "on_failure_callback": "circuit_breaker_callback"
+      },
+      "best_for": "Critical pipelines where retrying a failed task would cause downstream data corruption (e.g., a payments pipeline where a duplicate retry could double-charge a customer). Stop fast and alert immediately."
+    }
+  },
+  "sla_configuration": {
+    "task_level_sla": {
+      "description": "Set a maximum allowed duration for a specific task. If the task exceeds this duration after its scheduled start, Airflow fires sla_miss_callback.",
+      "example": "PythonOperator(task_id='load_to_warehouse', sla=timedelta(hours=2), ...)",
+      "when_to_use": "When individual tasks have hard time budgets — for example, a data load that must complete before the morning report is generated at 7am.",
+      "important_note": "SLA is measured from the DAG's scheduled execution time, not from when the task actually starts. If the scheduler is delayed, SLA time is already counting."
+    },
+    "dag_level_sla_callback": {
+      "description": "A callback function set on the DAG via sla_miss_callback. Receives the dag object, lists of tasks that missed their SLA, and the blocking task instances.",
+      "example": "DAG(dag_id='my_dag', sla_miss_callback=handle_sla_miss, ...)",
+      "when_to_use": "Always in production — this is your early-warning system. Fire a low-priority alert (Slack message, not a page) when SLAs are missed so the team can investigate before it becomes a customer-impacting failure."
+    },
+    "execution_timeout": {
+      "description": "A hard timeout on a task. If the task runs longer than execution_timeout, Airflow raises AirflowTaskTimeout and marks the task as FAILED. Unlike SLA, this actually stops the task.",
+      "example": "PythonOperator(task_id='heavy_transform', execution_timeout=timedelta(hours=3), ...)",
+      "when_to_use": "When a runaway task (e.g., an infinite loop, a hanging database query) could block worker slots indefinitely. Set execution_timeout to a value safely above the expected runtime but below the point where it would block downstream pipelines."
+    }
+  },
+  "callback_types": {
+    "on_failure_callback": {
+      "signature": "def callback(context: dict) -> None",
+      "typical_use": "Page the on-call engineer; post a Slack alert; create a PagerDuty incident; update a monitoring dashboard.",
+      "fires_when": "The task has exhausted all retries and is permanently marked FAILED.",
+      "example_action": "requests.post(SLACK_WEBHOOK, json={'text': f'Task {task_id} failed in DAG {dag_id}'})"
+    },
+    "on_success_callback": {
+      "signature": "def callback(context: dict) -> None",
+      "typical_use": "Log completion metrics to a monitoring system; update a pipeline status table; trigger a downstream notification to a business stakeholder.",
+      "fires_when": "The task completes with status SUCCESS.",
+      "example_action": "statsd_client.gauge('pipeline.rows_loaded', rows_processed)"
+    },
+    "on_retry_callback": {
+      "signature": "def callback(context: dict) -> None",
+      "typical_use": "Log retry events to a metrics system; send a low-priority Slack message so the team knows retries are occurring; implement jitter delay.",
+      "fires_when": "The task fails and Airflow schedules a retry (before retries are exhausted).",
+      "example_action": "log.warning('Retry %s/%s for task %s', try_number, max_tries, task_id)"
+    },
+    "on_skipped_callback": {
+      "signature": "def callback(context: dict) -> None",
+      "typical_use": "Audit logging — record which branches were skipped for compliance or debugging purposes.",
+      "fires_when": "The task is skipped (e.g., it is the non-chosen branch of a BranchPythonOperator).",
+      "example_action": "log.info('Task %s was skipped in run %s', task_id, run_id)"
+    }
+  },
+  "alerting_integrations": {
+    "email": {
+      "airflow_operator_or_hook": "email_on_failure=True in default_args; configure [smtp] in airflow.cfg",
+      "config_required": "smtp_host, smtp_port, smtp_user, smtp_password, smtp_mail_from in airflow.cfg",
+      "example_payload": "Subject: Airflow Alert: Task extract_orders Failed | Body: DAG module10_etl, Task extract_orders, Execution Date 2024-01-15"
+    },
+    "slack": {
+      "airflow_operator_or_hook": "SlackWebhookOperator (apache-airflow-providers-slack) or requests.post() in a callback",
+      "config_required": "Slack Incoming Webhook URL (create at api.slack.com/apps); store in Airflow Variables or an Airflow Connection",
+      "example_payload": "{ 'text': ':red_circle: Pipeline Failure\\n*DAG:* module10_etl\\n*Task:* extract_orders\\n*Logs:* <url|View Logs>' }"
+    },
+    "pagerduty": {
+      "airflow_operator_or_hook": "PagerdutyHook (apache-airflow-providers-pagerduty) or Events API v2 via requests",
+      "config_required": "PagerDuty routing key from your service integration; set as Airflow Variable or Connection",
+      "example_payload": "{ 'routing_key': 'ROUTING_KEY', 'event_action': 'trigger', 'payload': { 'summary': 'Pipeline failure: extract_orders', 'severity': 'critical' } }"
+    },
+    "datadog": {
+      "airflow_operator_or_hook": "statsd_host in [metrics] section of airflow.cfg; Datadog agent listens on statsd port",
+      "config_required": "statsd_on=True, statsd_host=<datadog-agent-host>, statsd_port=8125 in airflow.cfg",
+      "example_payload": "Metrics streamed automatically: airflow.task_duration, airflow.scheduler.heartbeat, airflow.dag_processing.total_parse_time"
+    }
+  },
+  "monitoring_metrics": {
+    "task_duration": {
+      "description": "Time in seconds from task start to task completion (or failure).",
+      "how_to_expose": "Automatically streamed via StatsD if statsd_on=True. Also visible in the Airflow UI Grid view and available in XCom via context['task_instance'].duration.",
+      "threshold_guidance": "Set execution_timeout at 2–3× the p95 runtime. Alert if task_duration consistently exceeds p90 — it signals the upstream data volume is growing or the query is degrading."
+    },
+    "queue_time": {
+      "description": "Time a task spends waiting in the queue before a worker picks it up. High queue time indicates worker capacity is insufficient.",
+      "how_to_expose": "StatsD metric: airflow.scheduler.tasks.pending. Also observable in the Airflow UI by comparing the queued_at and start_date fields on a TaskInstance.",
+      "threshold_guidance": "Queue time should be under 30 seconds for most tasks. Sustained queue time above 5 minutes indicates you need more workers or a larger worker concurrency setting."
+    },
+    "retry_count": {
+      "description": "Number of retry attempts made for a task in a given run. A non-zero retry count is a signal worth investigating even if the task eventually succeeds.",
+      "how_to_expose": "Available as context['task_instance'].try_number in callbacks. Track via on_retry_callback logging to your metrics system.",
+      "threshold_guidance": "Alert if retry_count > 0 on a task that should not be experiencing transient failures. A task that consistently retries once before succeeding likely has an underlying reliability issue."
+    },
+    "success_rate": {
+      "description": "Percentage of DAG runs that complete with all tasks in SUCCESS state over a rolling window (e.g., last 30 runs).",
+      "how_to_expose": "Query the Airflow metadata database: SELECT dag_id, state, COUNT(*) FROM dag_run GROUP BY dag_id, state. Or use the Airflow REST API: GET /api/v1/dags/{dag_id}/dagRuns.",
+      "threshold_guidance": "A production pipeline should have a 7-day success rate above 95%. Below 90% requires immediate investigation. Below 80% should trigger an incident."
+    },
+    "sla_misses": {
+      "description": "Count of tasks that exceeded their configured SLA duration in a given time window.",
+      "how_to_expose": "Airflow logs SLA misses in the sla_miss table of the metadata database. Also observable in Airflow UI under Browse > SLA Misses. Custom tracking via sla_miss_callback.",
+      "threshold_guidance": "Any SLA miss on a critical pipeline (e.g., one that feeds a customer-facing dashboard) should generate a low-priority alert. Repeated SLA misses on the same task indicate the SLA needs to be revised or the task needs optimization."
+    }
+  }
+}

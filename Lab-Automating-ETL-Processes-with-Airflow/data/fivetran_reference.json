@@ -1,0 +1,115 @@
+{
+  "what_fivetran_does": {
+    "description": "Fivetran is a fully managed ELT (Extract, Load, Transform) platform. It provides pre-built connectors to 200+ data sources and automatically replicates data into your destination data warehouse on a defined schedule. Fivetran handles schema detection, schema drift, incremental syncs, and connector maintenance — so your engineering team does not need to write or maintain custom extraction code for standard data sources.",
+    "key_benefits": [
+      "Zero-maintenance connectors: Fivetran automatically updates connectors when source APIs change, so your pipelines don't break when Salesforce releases a new API version.",
+      "Automatic schema normalization: Fivetran maps source schemas to a consistent warehouse structure and handles new columns, renamed fields, and deleted fields without manual intervention.",
+      "Incremental syncs by default: Fivetran tracks the high-watermark of each sync and only loads new or changed rows, minimizing warehouse compute costs.",
+      "200+ pre-built connectors: Covers SaaS applications (Salesforce, HubSpot, Stripe, Google Ads), databases (PostgreSQL, MySQL, MongoDB), event streams (Kafka), and file sources (S3, Google Sheets).",
+      "No infrastructure to manage: Fivetran runs in their cloud — you don't deploy or scale workers, handle scheduler failures, or manage Python dependencies."
+    ],
+    "not_suitable_for": [
+      "Custom REST APIs with non-standard authentication or pagination — you'll need a custom Airflow DAG for these.",
+      "Complex transformation logic — Fivetran loads raw data; all business logic should live in dbt models or Airflow tasks downstream.",
+      "Real-time streaming pipelines with sub-minute latency — Fivetran's minimum sync frequency is typically 1–5 minutes depending on the plan.",
+      "Pipelines that require conditional branching, machine learning inference, or arbitrary Python execution.",
+      "Cost-sensitive scenarios with very high row volumes — MAR-based pricing can become expensive for tables with billions of frequently changing rows."
+    ]
+  },
+  "sync_modes": {
+    "full_resync": {
+      "description": "Fivetran deletes all rows in the destination table and replaces them with a full snapshot of the source on every sync.",
+      "use_case": "Small reference tables (e.g., product catalog, country codes) that change frequently and where keeping history is not required.",
+      "warehouse_impact": "High compute cost for large tables — the entire destination table is rewritten on every sync. Avoid for tables with millions of rows."
+    },
+    "incremental_append": {
+      "description": "Fivetran tracks a high-watermark column (e.g., updated_at or created_at) and only loads rows created or modified since the last sync. The destination table grows over time.",
+      "use_case": "Event tables, order tables, log tables — any append-only or slowly growing dataset where historical rows rarely change.",
+      "warehouse_impact": "Low compute cost. Only new rows are written. Ideal for large tables. Be aware that if a source row is deleted, the deletion is not reflected in the destination."
+    },
+    "history_mode": {
+      "description": "Fivetran captures every change to a source row and preserves the full version history in the destination. Each version of a row gets its own row with _fivetran_start and _fivetran_end timestamps.",
+      "use_case": "Slowly changing dimensions (e.g., customer address history, product price history), compliance use cases where you need to reconstruct what a record looked like at any point in time.",
+      "warehouse_impact": "High storage cost — the destination table can be many times larger than the source. Query complexity increases because you need to filter by _fivetran_end = '9999-12-31' to get the current state."
+    }
+  },
+  "connector_categories": {
+    "databases": {
+      "examples": ["PostgreSQL", "MySQL", "SQL Server", "Oracle", "MongoDB", "Snowflake (as source)", "BigQuery (as source)"],
+      "notes": "Database connectors use Change Data Capture (CDC) via database logs (e.g., PostgreSQL WAL) for low-latency incremental syncs. Requires granting Fivetran a read-only replication user on the source database. Ideal for syncing operational databases to an analytics warehouse."
+    },
+    "saas_applications": {
+      "examples": ["Salesforce", "HubSpot", "Stripe", "Shopify", "Google Ads", "Facebook Ads", "Zendesk", "Jira", "Marketo"],
+      "notes": "SaaS connectors use official vendor APIs. Fivetran handles OAuth, API key rotation, pagination, and rate limiting. This is where Fivetran provides the most value — building and maintaining these connectors yourself is significant engineering work."
+    },
+    "event_streams": {
+      "examples": ["Apache Kafka", "Amazon Kinesis", "Google Pub/Sub"],
+      "notes": "Event stream connectors consume messages from a topic and load them into the warehouse in micro-batches. Not suitable for true real-time use cases — expect latency of 1–5 minutes. For sub-second latency, consider a dedicated streaming pipeline (e.g., Apache Flink or Spark Streaming)."
+    },
+    "files": {
+      "examples": ["Amazon S3", "Google Cloud Storage", "Azure Blob Storage", "Google Sheets", "SFTP", "FTP"],
+      "notes": "File connectors poll a storage location for new or modified files and load them into the warehouse. Useful for ingesting data from legacy systems that export flat files. Schema detection is automatic but can be inconsistent if the file format changes between exports."
+    }
+  },
+  "schema_handling": {
+    "auto_schema_detection": {
+      "description": "On the first sync, Fivetran inspects the source schema and creates matching tables in the destination warehouse with appropriate column types.",
+      "implication": "You do not need to pre-create destination tables or define schemas manually. Fivetran infers types from the source, which means occasional type mismatches (e.g., a source column that contains both integers and strings may be cast to VARCHAR in the destination)."
+    },
+    "schema_drift_handling": {
+      "description": "When a new column is added to a source table, Fivetran automatically adds the corresponding column to the destination table and backfills it with NULL for historical rows. When a column is deleted from the source, Fivetran retains the column in the destination (populated with NULL going forward) to avoid breaking downstream queries.",
+      "implication": "Your dbt models and BI tool queries will not break when a source system adds columns. However, deleted source columns silently become all-NULL rather than being removed — audit your schemas periodically to detect zombie columns."
+    },
+    "column_blocking": {
+      "description": "Fivetran allows you to block (exclude) specific columns from being synced to the destination. Useful for PII fields (e.g., SSN, credit card numbers) that should never land in the warehouse.",
+      "implication": "Column blocking is configured in the Fivetran UI or API before the first sync. Adding a column block after data has already been synced does not retroactively delete that data from the destination — you must manually purge it."
+    }
+  },
+  "airflow_integration": {
+    "fivetran_operator": {
+      "description": "The official apache-airflow-providers-fivetran package provides FivetranOperator, which triggers a Fivetran connector sync and waits for it to complete before marking the task as successful.",
+      "code_snippet": "from fivetran_provider_async.operators.fivetran import FivetranOperator\n\ntrigger_sync = FivetranOperator(\n    task_id='trigger_fivetran_sync',\n    fivetran_conn_id='fivetran_default',   # Airflow Connection storing API key\n    connector_id='YOUR_CONNECTOR_ID',\n    wait_for_completion=True,              # block until sync is done\n    dag=dag,\n)"
+    },
+    "http_sensor_pattern": {
+      "description": "If you cannot install the Fivetran provider, use an HttpSensor to poll the Fivetran connector status API until the sync is complete, then proceed to downstream tasks.",
+      "code_snippet": "from airflow.providers.http.sensors.http import HttpSensor\n\nwait_for_sync = HttpSensor(\n    task_id='wait_for_fivetran_sync',\n    http_conn_id='fivetran_api',\n    endpoint=f'v1/connectors/{CONNECTOR_ID}',\n    response_check=lambda response: response.json()['data']['status']['sync_state'] == 'scheduled',\n    poke_interval=30,    # check every 30 seconds\n    timeout=3600,        # fail if sync takes more than 1 hour\n    dag=dag,\n)"
+    },
+    "dbt_after_fivetran": {
+      "description": "The most common production pattern: Fivetran loads raw data into the warehouse, then Airflow triggers dbt models to transform that raw data into analytics-ready tables. Airflow's FivetranOperator completes when the sync is done, then downstream dbt tasks run.",
+      "code_snippet": "from fivetran_provider_async.operators.fivetran import FivetranOperator\nfrom airflow.operators.bash import BashOperator\n\ntrigger_sync = FivetranOperator(\n    task_id='sync_salesforce',\n    connector_id='salesforce_connector_id',\n    fivetran_conn_id='fivetran_default',\n)\n\nrun_dbt = BashOperator(\n    task_id='run_dbt_staging',\n    bash_command='dbt run --models staging.salesforce+',\n)\n\ntrigger_sync >> run_dbt"
+    }
+  },
+  "cost_model": {
+    "mar_based_pricing": "Fivetran charges based on Monthly Active Rows (MAR) — the total number of rows created, updated, or synced across all connectors in a calendar month. A row that is updated 10 times in a month counts as 10 MAR. Full re-syncs reset and recount all rows, which can dramatically inflate MAR for large tables.",
+    "how_to_estimate": "For each connector: (rows in source table) × (sync frequency per month) × (fraction of rows that change per sync). Example: a 1M-row orders table that syncs hourly with 0.1% row churn = 1,000,000 × 720 syncs × 0.001 = 720,000 MAR/month. Check the Fivetran pricing calculator at fivetran.com/pricing.",
+    "optimization_tips": [
+      "Use incremental sync mode instead of full re-sync for large tables — this is the single biggest MAR reduction lever.",
+      "Reduce sync frequency for non-critical connectors. A reporting table that only needs to be fresh by 9am does not need to sync every 15 minutes.",
+      "Block columns you don't need in the warehouse — fewer columns mean fewer bytes transferred, though MAR is row-based not column-based.",
+      "Use Fivetran's table selection feature to exclude source tables that are not used downstream.",
+      "Monitor MAR usage in the Fivetran dashboard monthly and set up alerts before you approach your plan limit."
+    ]
+  },
+  "fivetran_vs_airflow": {
+    "primary_role": {
+      "fivetran": "Managed extract and load — replicates raw data from sources to your warehouse",
+      "airflow": "Workflow orchestration — schedules, monitors, and sequences any computational task"
+    },
+    "maintenance_overhead": {
+      "fivetran": "Very low — Fivetran maintains all connectors; API changes, schema drift, and pagination are handled automatically",
+      "airflow": "Moderate to high — you write, test, version, and maintain all DAGs and operators"
+    },
+    "supported_sources": {
+      "fivetran": "200+ pre-built connectors covering most common SaaS tools and databases",
+      "airflow": "Unlimited — anything reachable via Python, including custom APIs, internal systems, and proprietary formats"
+    },
+    "transformation_capability": {
+      "fivetran": "Basic SQL transformations via the Fivetran Transformations feature; typically paired with dbt for serious transformation logic",
+      "airflow": "Full Python execution environment — any library, ML model, file format, API call, or business logic"
+    },
+    "cost_model": {
+      "fivetran": "Subscription-based, priced per Monthly Active Rows (MAR); predictable but can be expensive at scale",
+      "airflow": "Infrastructure cost (workers, scheduler, metadata database, object storage); open source core, but managed offerings (Astronomer, MWAA, Cloud Composer) add cost"
+    }
+  }
+}
