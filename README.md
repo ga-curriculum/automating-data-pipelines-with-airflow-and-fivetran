@@ -545,6 +545,118 @@ default_args = {
 
 ---
 
+---
+
+## AI Integration: Automating AI Pipelines with Airflow and Fivetran
+
+![AI Integration](https://img.shields.io/badge/AI_Integration-Enabled-E3B341?style=for-the-badge&logo=anthropic&logoColor=white)
+
+The advanced Airflow patterns you learned in this module — retries, SLAs, branching, and failure callbacks — are not optional features for AI pipelines. They are requirements. An AI system in production depends on data arriving on schedule, transformations completing correctly, and failures surfacing immediately. A model that trains on yesterday's data instead of today's makes systematically stale predictions, and a pipeline that fails silently can run for days before anyone notices.
+
+### Automating Model Retraining with Airflow
+
+Model performance degrades over time as real-world data drifts away from training data. The standard solution is scheduled retraining — a DAG that runs on a defined cadence, checks whether model performance has dropped below a threshold, and retrains if needed:
+
+```python
+from airflow.operators.python import BranchPythonOperator
+
+def check_model_performance(**context):
+    """
+    Query the prediction accuracy from the last 7 days.
+    If accuracy has dropped below threshold, trigger retraining.
+    """
+    accuracy = get_recent_model_accuracy(days=7)
+
+    if accuracy < 0.82:   # threshold agreed with data science team
+        return "retrain_model"
+    else:
+        return "skip_retraining"
+
+with DAG("weekly_model_refresh", schedule_interval="@weekly", ...) as dag:
+
+    check_performance = BranchPythonOperator(
+        task_id="check_model_performance",
+        python_callable=check_model_performance
+    )
+
+    retrain = PythonOperator(
+        task_id="retrain_model",
+        python_callable=run_training_job
+    )
+
+    skip = EmptyOperator(task_id="skip_retraining")
+
+    deploy = PythonOperator(
+        task_id="deploy_new_model",
+        python_callable=deploy_model_to_serving,
+        trigger_rule=TriggerRule.NONE_FAILED_MIN_ONE_SUCCESS
+    )
+
+    check_performance >> [retrain, skip] >> deploy
+```
+
+This uses the same `BranchPythonOperator` and `TriggerRule` patterns from this module — the only AI-specific logic is inside the Python callables.
+
+### SLAs for AI Pipelines: Why Timing Matters for Models
+
+The SLA concept from this module has a specific meaning for AI systems. If a training pipeline misses its SLA, the model running in production may be operating on stale features. If a prediction pipeline misses its SLA, business decisions that depend on those predictions (pricing, inventory, recommendations) are delayed. SLA violations in AI pipelines have direct business impact:
+
+```python
+from airflow.models import DAG
+from datetime import timedelta
+
+# Training pipeline must complete by 4am so the model is ready for the 9am business day
+# If it misses the SLA, alert the data engineering team immediately
+with DAG(
+    dag_id="nightly_model_training",
+    schedule_interval="0 1 * * *",    # starts at 1am
+    sla_miss_callback=send_slack_sla_alert,
+    default_args={
+        "sla": timedelta(hours=3),    # must complete within 3 hours (by 4am)
+        "retries": 2,
+        "retry_delay": timedelta(minutes=10),
+        "retry_exponential_backoff": True,
+    }
+) as dag:
+    ...
+```
+
+### Using Fivetran to Sync External AI Data Sources
+
+Many AI systems need data from external SaaS platforms — CRM data for customer churn models, ad platform data for attribution models, support ticket data for sentiment analysis. Fivetran handles the extraction of this data without custom connectors, and the Fivetran → dbt → Airflow pattern from this module applies directly:
+
+```python
+# Airflow DAG: wait for Fivetran to sync Salesforce CRM data,
+# then build the features the churn model needs
+with DAG("crm_churn_features", schedule_interval="@daily", ...) as dag:
+
+    # Wait for Fivetran Salesforce sync to complete
+    wait_for_crm_sync = FivetranSensor(
+        task_id="wait_for_salesforce_sync",
+        fivetran_conn_id="fivetran_default",
+        connector_id="salesforce_crm",
+        poke_interval=60          # check every 60 seconds
+    )
+
+    # Run dbt model that joins CRM data with order history
+    build_churn_features = BashOperator(
+        task_id="build_churn_features",
+        bash_command="dbt run --models churn_features+"
+    )
+
+    # Trigger model retraining only if features built successfully
+    trigger_training = TriggerDagRunOperator(
+        task_id="trigger_model_training",
+        trigger_dag_id="nightly_model_training"
+    )
+
+    wait_for_crm_sync >> build_churn_features >> trigger_training
+```
+
+> 🧠 **Key insight:** An AI system is only as reliable as the pipeline that feeds it. The retry logic protects against transient failures, the SLA alerts protect against silent delays, and the branch operators protect against retraining on bad data. Every reliability pattern you learned in this module has a direct equivalent in a production AI system — and skipping any of them is what causes a model to quietly degrade without anyone noticing.
+
+---
+
 ## Wrap-Up Reflection
 
 1. **Scenario:** A fintech company's nightly settlement pipeline occasionally fails because a third-party payment API times out after 30 seconds. The pipeline must complete by 6am for the finance team's morning report. How would you configure retries, retry delay, and SLAs to handle transient timeouts gracefully without delaying the report? What would you set for `retries`, `retry_delay`, `retry_exponential_backoff`, and `sla`?
