@@ -144,15 +144,21 @@
 
 ## AI Reflection
 
-Ask an AI assistant:
+Take the DAG you wrote in this lab and use an AI assistant to review it. Paste your DAG code and ask:
 
-> *"What is the difference between Airflow's `execution_date` and the actual run time of a task? Why does this distinction matter for backfilling historical data?"*
+> *"Review this Airflow DAG and suggest improvements for reliability, error handling, and observability. Focus on: retry configuration, callback usage, XCom size management, and any anti-patterns you see."*
 
-**Summarize the response in your own words (3–5 sentences):**
->
+**What improvements did the AI suggest?**
 
-**Did anything in the response surprise you or challenge what you assumed?**
->
+> Your answer:
+
+**Did you agree with all of the suggestions? Were any of them incorrect or inappropriate for your use case?**
+
+> Your answer:
+
+**What does this exercise reveal about using AI for code review versus using it for code generation?**
+
+> Your answer:
 
 ---
 

@@ -72,14 +72,14 @@ def handle_sla_miss(dag, task_list, blocking_task_list, slas, blocking_tis):
 
 default_args = {
     "owner": "data-team",
-    # TODO Task 1: Set retries to 3
-    "retries": None,
-    # TODO Task 1: Set retry_delay to 5 minutes using timedelta
-    "retry_delay": None,
-    # TODO Task 1: Enable email notifications on failure
-    "email_on_failure": None,
+    # TODO Task 1: Change retries to 3
+    "retries": 1,
+    # TODO Task 1: Change retry_delay to timedelta(minutes=5)
+    "retry_delay": timedelta(minutes=2),
+    # TODO Task 1: Change email_on_failure to True
+    "email_on_failure": False,
     "email": ["data-alerts@company.com"],
-    # TODO Task 1: Wire up the failure callback defined above
+    # TODO Task 1: Replace None with send_failure_notification
     "on_failure_callback": None,
 }
 
@@ -246,51 +246,51 @@ with DAG(
     t_check = PythonOperator(
         task_id="check_data_freshness",
         python_callable=check_data_freshness,
-        provide_context=True,
+
     )
 
     t_branch = BranchPythonOperator(
         task_id="branch_on_freshness",
         python_callable=branch_on_freshness,
-        provide_context=True,
+
     )
 
     t_extract = PythonOperator(
         task_id="extract_orders",
         python_callable=extract_orders,
-        provide_context=True,
+
     )
 
     t_validate = PythonOperator(
         task_id="validate_and_transform",
         python_callable=validate_and_transform,
-        provide_context=True,
+
     )
 
     t_load = PythonOperator(
         task_id="load_to_warehouse",
         python_callable=load_to_warehouse,
-        provide_context=True,
+
         # TODO Task 9: Add sla=timedelta(hours=2) here
     )
 
     t_success = PythonOperator(
         task_id="send_success_notification",
         python_callable=send_success_notification,
-        provide_context=True,
+
         trigger_rule=TriggerRule.NONE_FAILED_MIN_ONE_SUCCESS,
     )
 
     t_stale = PythonOperator(
         task_id="send_staleness_alert",
         python_callable=send_staleness_alert,
-        provide_context=True,
+
     )
 
     t_audit = PythonOperator(
         task_id="generate_audit_log",
         python_callable=generate_audit_log,
-        provide_context=True,
+
         # Always run the audit, regardless of which branch executed
         trigger_rule=TriggerRule.NONE_FAILED_MIN_ONE_SUCCESS,
     )

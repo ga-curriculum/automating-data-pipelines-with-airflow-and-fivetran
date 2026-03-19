@@ -304,51 +304,51 @@ with DAG(
     t_check = PythonOperator(
         task_id="check_data_freshness",
         python_callable=check_data_freshness,
-        provide_context=True,
+
     )
 
     t_branch = BranchPythonOperator(
         task_id="branch_on_freshness",
         python_callable=branch_on_freshness,
-        provide_context=True,
+
     )
 
     t_extract = PythonOperator(
         task_id="extract_orders",
         python_callable=extract_orders,
-        provide_context=True,
+
     )
 
     t_validate = PythonOperator(
         task_id="validate_and_transform",
         python_callable=validate_and_transform,
-        provide_context=True,
+
     )
 
     t_load = PythonOperator(
         task_id="load_to_warehouse",
         python_callable=load_to_warehouse,
-        provide_context=True,
+
         sla=timedelta(hours=2),   # alert via sla_miss_callback if this task takes > 2 hours
     )
 
     t_success = PythonOperator(
         task_id="send_success_notification",
         python_callable=send_success_notification,
-        provide_context=True,
+
         trigger_rule=TriggerRule.NONE_FAILED_MIN_ONE_SUCCESS,
     )
 
     t_stale = PythonOperator(
         task_id="send_staleness_alert",
         python_callable=send_staleness_alert,
-        provide_context=True,
+
     )
 
     t_audit = PythonOperator(
         task_id="generate_audit_log",
         python_callable=generate_audit_log,
-        provide_context=True,
+
         # Run the audit regardless of which branch executed
         trigger_rule=TriggerRule.NONE_FAILED_MIN_ONE_SUCCESS,
     )
