@@ -658,6 +658,20 @@ with DAG("crm_churn_features", schedule_interval="@daily", ...) as dag:
 > 🧠 **Key insight:** An AI system is only as reliable as the pipeline that feeds it. The retry logic protects against transient failures, the SLA alerts protect against silent delays, and the branch operators protect against retraining on bad data. Every reliability pattern you learned in this module has a direct equivalent in a production AI system — and skipping any of them is what causes a model to quietly degrade without anyone noticing.
 
 ---
+### 🧪 Lab Preview: Automating ETL Processes with Airflow
+
+In the companion lab for this module, you will:
+
+1. **Configure** `default_args` with retry strategies, retry delays, and failure callbacks for a production DAG
+2. **Implement** a `BranchPythonOperator` that checks data freshness and routes the pipeline to either extract or a staleness alert
+3. **Complete** extract, validate/transform, and load task functions with logging and XCom communication
+4. **Write** a success notification and a JSON audit log capturing rows processed, run ID, and pipeline status
+5. **Add** an SLA to the load task and implement an `sla_miss_callback` that fires on deadline breaches
+6. **Compare** Airflow and Fivetran and design a combined architecture for mixed ingestion scenarios
+
+The lab is in [`Lab-Automating-ETL-Processes-with-Airflow/README.md`](./Lab-Automating-ETL-Processes-with-Airflow/README.md).
+
+---
 
 ## Wrap-Up Reflection
 
