@@ -1,8 +1,10 @@
-![Module 10 - Automating Data Pipelines](https://img.shields.io/badge/Module_10-Automating_Data_Pipelines-58A6FF?style=for-the-badge&logo=apache-airflow&logoColor=white)
-![Tool - Apache Airflow](https://img.shields.io/badge/Tool-Apache_Airflow-017CEE?style=for-the-badge&logo=apache-airflow&logoColor=white)
-![Level - Intermediate](https://img.shields.io/badge/Level-Intermediate-F78166?style=for-the-badge)
 
 # Module 10: Automating Data Pipelines with Airflow and Fivetran
+
+![Module 10 - Automating Data Pipelines](https://img.shields.io/badge/Module_10-Automating_Data_Pipelines-58A6FF?style=for-the-badge&logo=apache-airflow&logoColor=white)
+![Duration](https://img.shields.io/badge/Duration-120_min-3FB950?style=for-the-badge)
+![Tool - Apache Airflow](https://img.shields.io/badge/Tool-Apache_Airflow-017CEE?style=for-the-badge&logo=apache-airflow&logoColor=white)
+![Level - Intermediate](https://img.shields.io/badge/Level-Intermediate-F78166?style=for-the-badge)
 
 **Session Time:** 120 minutes
 
